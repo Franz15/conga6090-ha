@@ -1,20 +1,26 @@
 # conga6090-ha
 
-Add-on propio de Home Assistant para controlar una **Cecotec Conga 6090 Ultra** en 100 % local, sustituyendo a Clean Assistant.
+Add-on propio de Home Assistant para controlar una **Cecotec Conga 6090 Ultra** (`CECOTECCRL30S-1001`) en 100 % local.
 
-## Qué hay en este repo ahora mismo
+## Estructura
 
-Solo la capa de protocolo copiada de `miguelsg29/clean-assistant` (licencia MIT, ver `LICENSE`):
-- `conga_core/`: protocolo moderno 3irobotix (TLS 1.2 + WebSocket en puerto `9090`, comandos incluyendo `setOrder6090`, estado incluyendo `workMode=10`, mapas comprimidos). Sin `legacy`, `tuya` ni `robeye`.
-- `cloud_stub.py`: servidor OTA (`8001`, el robot lo consulta al arrancar para saber dónde conectarse) e historial (`8002`/`8006`).
+- `repository.yaml`: manifiesto del repositorio de add-ons de Home Assistant.
+- `conga6090/`: contexto de build Docker del add-on (`config.yaml`, `Dockerfile`, `run.sh`, `icon.png`, `logo.png`, `translations/`).
+  - `conga_core/` y `cloud_stub.py`: capa de protocolo 3irobotix (MIT, de `miguelsg29/clean-assistant`).
+  - `app/service.py`: fachada `CongaService` (auto-provisión de identidad, preferencias, historial, comandos, bus de eventos).
+  - `app/mqtt_bridge.py`: puente opcional MQTT Auto-Discovery para Home Assistant.
+  - `app/server.py`: servidor HTTP + SSE (`ThreadingHTTPServer`, Ingress-safe en puerto `8099`).
+  - `app/static/`: interfaz web modular (`index.html`, `style.css`, `map.js`, `app.js`), todas las rutas relativas para HA Ingress.
+- `tests/test_app.py`: suite de pruebas unitarias y de integración HTTP/SSE/MQTT.
 
-## Contexto de hardware y despliegue
+## Notas clave
 
-- **Robot objetivo**: Cecotec Conga 6090 Ultra (`CECOTECCRL30S-1001`, firmware `S3.5.32.45.08R`, TinaLinux 3.4.39 ARMv7).
-- **Host**: Raspberry Pi 4 (`aarch64`) corriendo **Home Assistant OS**.
-- **Redirección en el robot**: ya aplicada en `/etc/hosts` del robot (copia original en `/etc/hosts.bak`), apuntando los 5 dominios (`tcp-cecotec.3irobotix.net`, `cecotec-ota.3irobotix.net`, `eu-ota.3irobotix.net`, `web-eu.3irobotix.net`, `web-cecotec.3irobotix.net`) a la IP de Home Assistant.
-- **No guardar nunca** en este repo (es público) IPs/MACs personales, `device_sn`, `device_key` ni contraseñas.
+- **Firmware S3.5.32+ en 6090**: `RealRobot.command(cmd.clean_rooms(...))` traduce automáticamente a `setRoomCleanPlan` usando `robot._prefs` y `rooms_meta`.
+- **Puertos compartidos**: este add-on usa `9090`, `8001`, `8002` y `8006` (los mismos que Clean Assistant); no pueden correr a la vez.
+- **Repo público**: nunca commitear IPs/MACs personales, `device_sn`, `device_key`, certificados ni contraseñas.
 
-## Objetivo en Orca
+## Tests
 
-Construir sobre `conga_core/` + `cloud_stub.py` un add-on mínimo, limpio y bien estructurado para Home Assistant (`repository.yaml`, `config.yaml`, `Dockerfile`, integración MQTT/entidades y una interfaz móvil limpia para mapa, habitaciones, potencia, fregado y horarios).
+```bash
+uv run --no-project pytest -v
+```

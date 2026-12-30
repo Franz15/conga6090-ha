@@ -1,0 +1,13 @@
+configuration:
+  timezone:
+    name: Timezone
+    description: Used to sync the vacuum clock so schedules fire at local time.
+  mqtt_host:
+    name: MQTT Host (optional)
+    description: Leave blank to auto-detect Home Assistant Mosquitto broker.
+  mqtt_port:
+    name: MQTT Port
+  mqtt_user:
+    name: MQTT Username
+  mqtt_pass:
+    name: MQTT Password

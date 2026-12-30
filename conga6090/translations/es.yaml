@@ -1,0 +1,13 @@
+configuration:
+  timezone:
+    name: Zona horaria
+    description: Necesaria para sincronizar el reloj de la Conga y que los horarios disparen a su hora.
+  mqtt_host:
+    name: Servidor MQTT (opcional)
+    description: Déjalo vacío para detectar automáticamente Mosquitto de Home Assistant.
+  mqtt_port:
+    name: Puerto MQTT
+  mqtt_user:
+    name: Usuario MQTT
+  mqtt_pass:
+    name: Contraseña MQTT

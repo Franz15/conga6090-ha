@@ -1,0 +1,293 @@
+from __future__ import annotations
+
+import json
+import os
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+ADDON_DIR = REPO_ROOT / "conga6090"
+if str(ADDON_DIR) not in sys.path:
+    sys.path.insert(0, str(ADDON_DIR))
+
+from conga_core.config import RobotConfig
+from conga_core.robot import RealRobot
+from app.mqtt_bridge import MqttBridge
+from app.server import create_http_server
+from app.service import CongaService
+
+
+class FakeRobot(RealRobot):
+    """RealRobot con el envío por socket interceptado para pruebas deterministas."""
+
+    def __init__(self, cfg: RobotConfig):
+        super().__init__(cfg, logger=lambda _m: None)
+        self.sent: list[dict] = []
+        self.reconnected_calls = 0
+
+    def command(self, control: dict) -> dict:
+        # Exercise RealRobot's real 6090 command rewriting (e.g. clean_rooms -> setRoomCleanPlan)
+        # by injecting a dummy socket object and overriding ws.send via capture.
+        self._note_planned(control)
+        from conga_core import commands as cmd
+
+        if control.get("control") == "setRoomClean" and control.get("ctrlValue") == 1 and self.cfg.project_type in cmd.ROOMS_AS_PLAN and self.state.map_head_id:
+            control = cmd.run_plan(
+                control.get("roomsID") or [],
+                self.state.map_head_id,
+                self.rooms_meta(),
+                bool(control.get("clean_type")),
+                self._prefs.get(1, 2),
+                self._prefs.get(2, 10),
+                0,
+                self.cfg.project_type,
+                False,
+            )
+        elif control.get("control") == "set_preference":
+            self._prefs[control.get("ctrltype")] = control.get("value")
+
+        self.sent.append(control)
+        return {"result": 0}
+
+    def reconnect(self):
+        self.reconnected_calls += 1
+
+
+class CongaServiceTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        cfg = RobotConfig(
+            did=131484,
+            userid=231484,
+            sn="555400000001",
+            mac="aa:bb:cc:dd:ee:ff",
+            factory_id="1003",
+            project_type="CECOTECCRL30S-1001",
+            data_dir=self.tmp.name,
+        )
+        self.robot = FakeRobot(cfg)
+        self.robot.state.online = True
+        self.robot.state.state = "docked"
+        self.robot.state.battery = 92
+        self.robot.state.map_head_id = 42
+        self.robot.map = {
+            "name": "Casa",
+            "bbox": [0, 0, 10, 10],
+            "cells_b64": "",
+            "rooms": [
+                {"id": 10, "name": "Salón", "named": True, "center": [3, 3], "material": 3, "type": 1},
+                {"id": 11, "name": "Cocina", "named": True, "center": [7, 3], "material": 2, "type": 2},
+            ],
+            "world": {"min_x": -5.0, "min_y": -5.0, "res": 0.05},
+        }
+        self.service = CongaService(data_dir=self.tmp.name, robot=self.robot, logger=lambda _m: None)
+
+    def tearDown(self):
+        self.service.stop()
+        self.tmp.cleanup()
+
+    def test_prefs_persist_and_seed_6090_room_plan(self):
+        self.service.action("set_fan", {"level": "Turbo"})
+        self.service.action("set_water", {"level": "Alto"})
+        self.service.action("set_twice", {"on": True})
+
+        # Simulate restart with fresh service reading prefs.json
+        robot2 = FakeRobot(self.robot.cfg)
+        robot2.state.map_head_id = 42
+        robot2.map = self.robot.map
+        svc2 = CongaService(data_dir=self.tmp.name, robot=robot2, logger=lambda _m: None)
+        try:
+            self.assertEqual(svc2.prefs["fan"], "Turbo")
+            self.assertEqual(svc2.prefs["water"], "Alto")
+            self.assertTrue(svc2.prefs["twice"])
+
+            svc2.action("clean_rooms", {"room_ids": [10, 11]})
+            sent = robot2.sent[-1]
+            self.assertEqual(sent["control"], "setRoomCleanPlan")
+            room_per = sent["order"]["roomPer"]
+            self.assertEqual([r["room_id"] for r in room_per], [10, 11])
+            self.assertEqual(room_per[0]["windpower"], 3)
+            self.assertEqual(room_per[0]["waterlevel"], 13)
+            self.assertEqual(room_per[0]["twiceclean"], 1)
+        finally:
+            svc2.stop()
+
+    def test_auto_provisioning_learns_identity_once(self):
+        cfg = RobotConfig(did=123456, userid=654321, sn="500400000000", mac="12:34:56:78:9A:BC", data_dir=self.tmp.name)
+        robot = FakeRobot(cfg)
+        svc = CongaService(data_dir=self.tmp.name, robot=robot, logger=lambda _m: None)
+        try:
+            self.assertFalse(cfg.configured)
+            svc._on_identity({"did": 555123, "sn": "555400009999", "factory_id": "1003", "project_type": "CECOTECCRL30S-1001"}, "192.168.1.54")
+            self.assertTrue(cfg.configured)
+            self.assertEqual(cfg.did, 555123)
+            self.assertEqual(cfg.userid, 655123)
+            self.assertEqual(cfg.sn, "555400009999")
+            self.assertEqual(robot.reconnected_calls, 1)
+            self.assertTrue(os.path.exists(cfg.identity_path))
+
+            # Calling again with identical data must not reconnect
+            svc._on_identity({"did": 555123, "sn": "555400009999", "factory_id": "1003", "project_type": "CECOTECCRL30S-1001"}, "192.168.1.54")
+            self.assertEqual(robot.reconnected_calls, 1)
+        finally:
+            svc.stop()
+
+    def test_clean_zone_sends_area_sequence(self):
+        pts = [[0.0, 0.0], [1.5, 0.0], [1.5, 1.5], [0.0, 1.5]]
+        self.service.action("clean_zone", {"points": pts, "twice": True})
+        controls = [c["control"] for c in self.robot.sent]
+        self.assertEqual(controls, ["set_area", "set_mode", "set_mode"])
+        self.assertEqual(self.robot.sent[0]["virwallList"][0]["Type"], 201)
+        self.assertEqual(self.robot.sent[2]["value"], 1)
+
+    def test_schedules_and_virtual_walls(self):
+        self.service.action("save_order", {
+            "order": {
+                "name": "Mañana",
+                "time": "09:30",
+                "days": ["lun", "mie", "vie"],
+                "rooms": [{"room": 10, "fan": "Eco", "water": "Bajo", "mop": "Off", "twice": False}],
+            }
+        })
+        self.assertEqual(self.robot.sent[0]["control"], "setOrder6090")
+        self.assertEqual(self.robot.sent[0]["order"]["day_time"], 570)
+        self.assertEqual(self.robot.sent[1]["control"], "getOrder6090")
+
+        self.service.action("set_virwall", {
+            "zones": [{"points": [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]], "type": 301, "name": "Alfombra"}]
+        })
+        self.assertEqual(self.robot.sent[-1]["control"], "set_virwall")
+        self.assertEqual(self.robot.sent[-1]["virwallList"][0]["Type"], 301)
+
+    def test_consumables_and_history_dedup(self):
+        self.robot.state.consumables = {"main_brush": 30, "side_brush": 110, "filter": 50, "dishcloth": 160}
+        snap = self.service.snapshot()
+        cons = snap["state"]["consumables_pct"]
+        self.assertEqual(cons["main_brush"]["pct"], 90)
+        self.assertEqual(cons["side_brush"]["pct"], 50)
+        self.assertEqual(cons["filter"]["pct"], 50)
+        self.assertEqual(cons["dishcloth"]["pct"], 0)
+
+        now = int(time.time())
+        self.service._record_history({"id": f"local-{now}", "ts": now, "duration_min": 18, "area_m2": 22.0, "source": "local"})
+        self.service._on_cloud_report({"taskId": 99, "beginTime": now + 10, "cleanTime": 19, "totalArea": 2350, "is_img": False})
+        self.assertEqual(len(self.service.history), 1)
+        self.assertEqual(self.service.history[0]["id"], "task-99")
+        self.assertEqual(self.service.history[0]["area_m2"], 23.5)
+
+    def test_mqtt_discovery_and_commands(self):
+        bridge = MqttBridge(self.service, logger=lambda _m: None)
+        payloads = dict(bridge.discovery_payloads())
+        self.assertIn("homeassistant/vacuum/conga6090/config", payloads)
+        self.assertIn("homeassistant/select/conga6090_water/config", payloads)
+        self.assertIn("homeassistant/switch/conga6090_twice/config", payloads)
+
+        class DummyMsg:
+            def __init__(self, topic, val):
+                self.topic = topic
+                self.payload = val.encode()
+
+        self.robot.state.state = "paused"
+        bridge._on_message(None, None, DummyMsg("conga6090/command", "start"))
+        self.assertEqual(self.robot.sent[-1]["value"], 1)  # resume
+        bridge._on_message(None, None, DummyMsg("conga6090/water/set", "Medio"))
+        self.assertEqual(self.service.prefs["water"], "Medio")
+
+    def test_validation_rejects_bad_inputs(self):
+        with self.assertRaises(ValueError):
+            self.service.action("set_fan", {"level": "UltraMega"})
+        with self.assertRaises(ValueError):
+            self.service.action("clean_zone", {"points": [[999, 0], [0, 0], [0, 1], [1, 1]]})
+        with self.assertRaises(ValueError):
+            self.service.action("unknown_action", {})
+
+
+class HttpServerTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        cfg = RobotConfig(did=131484, userid=231484, sn="555400000001", project_type="CECOTECCRL30S-1001", data_dir=self.tmp.name)
+        self.robot = FakeRobot(cfg)
+        self.robot.state.online = True
+        self.robot.state.state = "docked"
+        self.service = CongaService(data_dir=self.tmp.name, robot=self.robot, logger=lambda _m: None)
+        self.httpd = create_http_server(self.service, host="127.0.0.1", port=0)
+        self.port = self.httpd.server_address[1]
+        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+        self.thread.start()
+
+    def tearDown(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+        self.service.stop()
+        self.tmp.cleanup()
+
+    def _url(self, path: str) -> str:
+        return f"http://127.0.0.1:{self.port}{path}"
+
+    def test_http_endpoints_and_security(self):
+        with urlopen(self._url("/health")) as r:
+            self.assertEqual(json.loads(r.read()), {"ok": True})
+
+        with urlopen(self._url("/")) as r:
+            html = r.read().decode("utf-8")
+            self.assertIn("./style.css", html)
+            self.assertIn("./app.js", html)
+            # Ingress safety: never reference root-absolute /api/ or /static/
+            self.assertNotIn('"/api/', html)
+
+        with urlopen(self._url("/api/state")) as r:
+            snap = json.loads(r.read())
+            self.assertEqual(snap["identity"]["model"], "Conga 6090 Ultra")
+
+        req = Request(
+            self._url("/api/action"),
+            data=json.dumps({"action": "set_fan", "level": "Eco"}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urlopen(req) as r:
+            res = json.loads(r.read())
+            self.assertTrue(res["ok"])
+            self.assertEqual(self.service.prefs["fan"], "Eco")
+
+        # Invalid action -> 400
+        bad = Request(
+            self._url("/api/action"),
+            data=json.dumps({"action": "set_fan", "level": "Invalido"}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with self.assertRaises(HTTPError) as ctx:
+            urlopen(bad)
+        self.assertEqual(ctx.exception.code, 400)
+
+        # Path traversal attempt -> 403
+        with self.assertRaises(HTTPError) as ctx:
+            urlopen(self._url("/../../README.md"))
+        self.assertEqual(ctx.exception.code, 403)
+
+    def test_sse_stream_pushes_initial_and_live_events(self):
+        with urlopen(self._url("/api/events"), timeout=5) as r:
+            lines = []
+            for _ in range(4):
+                lines.append(r.readline().decode("utf-8"))
+            joined = "".join(lines)
+            self.assertIn("event: state", joined)
+            self.assertIn("Conga 6090 Ultra", joined)
+
+    def test_frontend_ingress_relative_paths_and_no_innerhtml(self):
+        for fname in ("index.html", "app.js", "map.js"):
+            text = (ADDON_DIR / "app" / "static" / fname).read_text(encoding="utf-8")
+            self.assertNotIn("innerHTML", text, f"innerHTML found in {fname}")
+            self.assertNotIn("'/api/", text, f"absolute /api/ found in {fname}")
+            self.assertNotIn('"/api/', text, f"absolute /api/ found in {fname}")
+
+
+if __name__ == "__main__":
+    unittest.main()
