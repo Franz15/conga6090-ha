@@ -318,6 +318,30 @@ class HttpServerTests(unittest.TestCase):
             self.assertIn("event: state", joined)
             self.assertIn("Conga 6090 Ultra", joined)
 
+    def test_relay_connects_with_real_websockets(self):
+        # Sin conector falso: detecta opciones de connect() que la versión instalada no admite.
+        try:
+            from websockets.sync.server import serve
+        except ImportError:
+            self.skipTest("paquete websockets no instalado")
+        got: list = []
+        done = threading.Event()
+
+        def handler(ws):
+            got.append((ws.request.headers.get("Authorization"), json.loads(ws.recv())["type"]))
+            done.set()
+
+        with serve(handler, "127.0.0.1", 0) as server:
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            port = server.socket.getsockname()[1]
+            relay = RemoteRelay(self.service, url=f"ws://127.0.0.1:{port}", token="t", logger=lambda _m: None)
+            relay.start()
+            ok = done.wait(5)
+            relay.stop()
+            server.shutdown()
+        self.assertTrue(ok, "el relay no llegó a conectar")
+        self.assertEqual(got[0], ("Bearer t", "hello"))
+
     def test_frontend_ingress_relative_paths_and_no_innerhtml(self):
         for fname in ("index.html", "app.js", "map.js"):
             text = (ADDON_DIR / "app" / "static" / fname).read_text(encoding="utf-8")
