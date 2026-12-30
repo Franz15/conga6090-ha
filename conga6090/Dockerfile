@@ -2,7 +2,7 @@ FROM python:3.12-alpine
 
 # openssl: SAN cert generation for 9090/8001/8002; tzdata: local clock sync for schedules.
 RUN apk add --no-cache openssl tzdata curl jq \
-    && pip install --no-cache-dir "paho-mqtt>=2.1,<3"
+    && pip install --no-cache-dir "paho-mqtt>=2.1,<3" "websockets>=13,<15"
 
 WORKDIR /app
 COPY conga_core /app/conga_core

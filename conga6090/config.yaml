@@ -1,6 +1,6 @@
 name: "Conga 6090"
 slug: "conga6090"
-version: "0.1.0"
+version: "0.2.0"
 description: "Control 100 % local (sin nube) para Cecotec Conga 6090 Ultra"
 url: "https://github.com/Franz15/conga6090-ha"
 arch:
@@ -32,9 +32,13 @@ options:
   mqtt_port: 1883
   mqtt_user: ""
   mqtt_pass: ""
+  remote_ws_url: ""
+  remote_token: ""
 schema:
   timezone: str
   mqtt_host: str?
   mqtt_port: port?
   mqtt_user: str?
   mqtt_pass: password?
+  remote_ws_url: str?
+  remote_token: password?

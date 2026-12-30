@@ -12,6 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 
 from app.mqtt_bridge import MqttBridge
+from app.relay import RemoteRelay
 from app.service import CongaService
 
 STATIC_DIR = os.path.realpath(os.path.join(os.path.dirname(__file__), "static"))
@@ -149,11 +150,14 @@ def main() -> None:
     service.start()
     bridge = MqttBridge(service, logger=log)
     bridge.start()
+    relay = RemoteRelay(service, logger=log)
+    relay.start()
     httpd = create_http_server(service, host="0.0.0.0", port=port)
     log(f"[web] interfaz escuchando en 0.0.0.0:{port}")
 
     def shutdown(*_args):
         log("[web] deteniendo servidor...")
+        relay.stop()
         bridge.stop()
         service.stop()
         httpd.shutdown()

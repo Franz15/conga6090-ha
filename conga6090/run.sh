@@ -9,6 +9,8 @@ if [ -f "$OPTIONS" ]; then
   export MQTT_PORT="$(jq -r '.mqtt_port // 1883' "$OPTIONS")"
   export MQTT_USER="$(jq -r '.mqtt_user // empty' "$OPTIONS")"
   export MQTT_PASS="$(jq -r '.mqtt_pass // empty' "$OPTIONS")"
+  export REMOTE_WS_URL="$(jq -r '.remote_ws_url // empty' "$OPTIONS")"
+  export REMOTE_TOKEN="$(jq -r '.remote_token // empty' "$OPTIONS")"
 fi
 
 # Auto-discover Home Assistant Mosquitto service if no manual MQTT host was set.

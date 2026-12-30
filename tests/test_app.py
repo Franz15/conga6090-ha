@@ -19,6 +19,7 @@ if str(ADDON_DIR) not in sys.path:
 from conga_core.config import RobotConfig
 from conga_core.robot import RealRobot
 from app.mqtt_bridge import MqttBridge
+from app.relay import RemoteRelay
 from app.server import create_http_server
 from app.service import CongaService
 
@@ -206,6 +207,42 @@ class CongaServiceTests(unittest.TestCase):
             self.service.action("clean_zone", {"points": [[999, 0], [0, 0], [0, 1], [1, 1]]})
         with self.assertRaises(ValueError):
             self.service.action("unknown_action", {})
+
+    def test_remote_relay_disabled_and_message_protocol(self):
+        relay_off = RemoteRelay(self.service, url="", token="", logger=lambda _m: None)
+        self.assertFalse(relay_off.start())
+
+        relay_bad = RemoteRelay(self.service, url="http://example.com", token="x", logger=lambda _m: None)
+        self.assertFalse(relay_bad.start())
+
+        relay = RemoteRelay(self.service, url="wss://example.com/api/conga/agent", token="secret", logger=lambda _m: None)
+        sync_reply = relay.handle_incoming(json.dumps({"type": "sync"}))
+        self.assertEqual(sync_reply["type"], "hello")
+        self.assertEqual(sync_reply["state"]["identity"]["model"], "Conga 6090 Ultra")
+        self.assertIn("map", sync_reply)
+
+        act_ok = relay.handle_incoming(json.dumps({
+            "type": "action",
+            "id": "req-1",
+            "action": "set_fan",
+            "payload": {"level": "Turbo"},
+        }))
+        self.assertEqual(act_ok["type"], "action_result")
+        self.assertEqual(act_ok["id"], "req-1")
+        self.assertTrue(act_ok["ok"])
+        self.assertEqual(self.service.prefs["fan"], "Turbo")
+
+        act_err = relay.handle_incoming(json.dumps({
+            "type": "action",
+            "id": "req-2",
+            "action": "set_fan",
+            "payload": {"level": "Invalid"},
+        }))
+        self.assertEqual(act_err["id"], "req-2")
+        self.assertFalse(act_err["ok"])
+        self.assertIn("error", act_err)
+
+        self.assertIsNone(relay.handle_incoming("not json"))
 
 
 class HttpServerTests(unittest.TestCase):

@@ -163,17 +163,26 @@ export class MapCanvas {
     const d = img.data;
     const dark = !window.matchMedia("(prefers-color-scheme: light)").matches;
     const selected = new Set(this.selectedRooms);
-    const wallRgb = dark ? [203, 213, 225] : [30, 41, 59];
+    const wallRgb = dark ? [226, 232, 240] : [30, 41, 59];
+    const floorRgb = dark ? [71, 85, 105] : [148, 163, 184];
 
     for (let i = 0; i < this.grid.length; i++) {
       const v = this.grid[i];
       if (v === 0) continue;
       const p = i * 4;
-      if (v === 1 || v === 255) {
+      if (v === 255) {
         d[p] = wallRgb[0];
         d[p + 1] = wallRgb[1];
         d[p + 2] = wallRgb[2];
-        d[p + 3] = 225;
+        d[p + 3] = 235;
+        continue;
+      }
+      // Value 1 = explored floor in unsegmented/temporary maps (distinct from 255 walls).
+      if (v === 1) {
+        d[p] = floorRgb[0];
+        d[p + 1] = floorRgb[1];
+        d[p + 2] = floorRgb[2];
+        d[p + 3] = dark ? 140 : 110;
         continue;
       }
       // Firmware marks already-cleaned cells as room_id + 50.

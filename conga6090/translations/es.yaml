@@ -11,3 +11,9 @@ configuration:
     name: Usuario MQTT
   mqtt_pass:
     name: Contraseña MQTT
+  remote_ws_url:
+    name: URL WebSocket remoto (opcional)
+    description: Endpoint wss:// del backend externo para controlar la Conga desde fuera de casa.
+  remote_token:
+    name: Token WebSocket remoto
+    description: Secreto Bearer enviado al conectar al backend remoto.

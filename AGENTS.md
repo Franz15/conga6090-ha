@@ -9,6 +9,7 @@ Add-on propio de Home Assistant para controlar una **Cecotec Conga 6090 Ultra** 
   - `conga_core/` y `cloud_stub.py`: capa de protocolo 3irobotix (MIT, de `miguelsg29/clean-assistant`).
   - `app/service.py`: fachada `CongaService` (auto-provisión de identidad, preferencias, historial, comandos, bus de eventos).
   - `app/mqtt_bridge.py`: puente opcional MQTT Auto-Discovery para Home Assistant.
+  - `app/relay.py`: cliente WebSocket saliente opcional (`REMOTE_WS_URL` + `Authorization: Bearer <REMOTE_TOKEN>`) para control remoto desde backend externo.
   - `app/server.py`: servidor HTTP + SSE (`ThreadingHTTPServer`, Ingress-safe en puerto `8099`).
   - `app/static/`: interfaz web modular (`index.html`, `style.css`, `map.js`, `app.js`), todas las rutas relativas para HA Ingress.
 - `tests/test_app.py`: suite de pruebas unitarias y de integración HTTP/SSE/MQTT.

@@ -11,3 +11,9 @@ configuration:
     name: MQTT Username
   mqtt_pass:
     name: MQTT Password
+  remote_ws_url:
+    name: Remote WebSocket URL (optional)
+    description: External backend wss:// endpoint for remote control outside LAN.
+  remote_token:
+    name: Remote WebSocket Token
+    description: Bearer secret sent when connecting to the remote backend.
