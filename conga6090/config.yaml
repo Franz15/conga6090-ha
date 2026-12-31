@@ -1,6 +1,6 @@
 name: "Conga 6090"
 slug: "conga6090"
-version: "0.3.0"
+version: "0.4.0"
 description: "Control 100 % local (sin nube) para Cecotec Conga 6090 Ultra"
 url: "https://github.com/Franz15/conga6090-ha"
 arch:
