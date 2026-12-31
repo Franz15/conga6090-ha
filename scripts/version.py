@@ -23,11 +23,11 @@ TITLE = "# Cambios"
 
 
 def entry(version: str, date: str, subjects: list[str]) -> str:
-    """Los commits son «[agente] texto»; los que no cambian el add-on llevan «docs:» o «chore:»."""
+    """Los commits son «[agente] texto»; los que no cambian el add-on llevan «docs:», «chore:», «test:» o «refactor:»."""
     lines = []
     for subject in subjects:
         text = re.sub(r"^\[\w+\]\s*", "", subject).strip()
-        if text and not re.match(r"(docs|chore|test)\b", text):
+        if text and not re.match(r"(?i)(docs|chore|test|refactor)(\([^)]*\))?:", text):
             lines.append(f"- {text[0].upper()}{text[1:]}")
     return f"## {version} ({date})\n\n" + ("\n".join(lines) or "- Cambios internos")
 
@@ -44,6 +44,8 @@ def main() -> None:
         return subprocess.run(["git", *args], cwd=ROOT, check=True, capture_output=True,
                               encoding="utf-8").stdout.strip()
 
+    if git("status", "--porcelain", CONFIG, "conga6090/CHANGELOG.md"):
+        sys.exit("Hay una versión a medias: haz commit o deshaz config.yaml y CHANGELOG.md")
     last = git("log", "-1", "--format=%H", "-G^version:", "--", CONFIG)
     subjects = git("log", "--reverse", "--no-merges", "--format=%s", f"{last}..HEAD").splitlines()
     for path, pattern in VERSIONED.items():

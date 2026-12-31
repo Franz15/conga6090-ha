@@ -423,8 +423,8 @@ class VersionTests(unittest.TestCase):
         from version import entry
 
         self.assertEqual(
-            entry("1.1.0", "2026-12-31", ["[claude] historial con más datos", "[agy] docs: README"]),
-            "## 1.1.0 (2026-12-31)\n\n- Historial con más datos",
+            entry("1.1.0", "2026-12-31", ["[claude] historial con más datos", "[agy] Docs: README", "[agy] test de conexión nuevo"]),
+            "## 1.1.0 (2026-12-31)\n\n- Historial con más datos\n- Test de conexión nuevo",
         )
 
 

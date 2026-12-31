@@ -4,7 +4,7 @@
 
 - El historial guarda habitaciones, succión, agua y pasadas
 - Los informes vacíos del robot ya no cuentan como limpieza
-- Una misma limpieza ya no puede salir dos veces
+- Corregido un caso en que una misma limpieza salía dos veces
 
 ## 0.2.1 (2026-12-31)
 
