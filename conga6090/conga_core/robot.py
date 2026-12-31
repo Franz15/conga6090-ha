@@ -455,7 +455,7 @@ class RealRobot:
             self._got_map = True
             self._last_cells = None
             self._last_zones = None
-        self.log("  [robot] sin mapa (se han borrado todos)")
+        self.log("  [robot] sin mapa")
         self._notify_map()
 
     def _observe(self, direction, payload):

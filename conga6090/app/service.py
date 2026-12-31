@@ -111,6 +111,7 @@ class CongaService:
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._active_session: dict | None = None
+        self._mapping: str | None = None  # "asked" -> "out" once the robot leaves the dock
 
         self._prefs_path = os.path.join(self.data_dir, "prefs.json")
         self._history_path = os.path.join(self.data_dir, "history.json")
@@ -202,6 +203,7 @@ class CongaService:
     # ---------------- callbacks del robot ----------------
     def _on_robot_update(self) -> None:
         self._track_local_session()
+        self._save_finished_map()
         self.bus.publish("state", self.snapshot())
 
     def _on_robot_map(self) -> None:
@@ -216,6 +218,17 @@ class CongaService:
 
     def _on_robot_orders(self) -> None:
         self.bus.publish("orders", self.robot.orders)
+
+    def _save_finished_map(self) -> None:
+        """Guarda el mapa pedido con start_new_map cuando el robot ya está en la base: antes lo ignora."""
+        st = self.robot.state
+        if self._mapping == "asked" and st.state in ("mapping", "cleaning", "returning"):
+            self._mapping = "out"
+        elif self._mapping == "out" and st.state == "docked":
+            self._mapping = None
+            self.robot.command(cmd.save_map())
+            st.pending_map = False
+            self.log("[mapa] mapeo terminado: guardado")
 
     def _track_local_session(self) -> None:
         st = self.robot.state
@@ -393,6 +406,7 @@ class CongaService:
         if name == "resume":
             return self.robot.command(cmd.resume())
         if name == "home":
+            self._mapping = None  # mapeo cortado a medias: que decida el usuario si lo guarda
             return self.robot.command(cmd.home())
         if name == "cancel_home":
             return self.robot.command(cmd.cancel_home())
@@ -513,11 +527,24 @@ class CongaService:
             return self.robot.command(cmd.delete_map(int(data.get("map_id"))))
 
         if name == "start_new_map":
-            return self.robot.command(cmd.start_new_map())
+            name = self.robot.state.map_name or "Casa"
+            self.robot.command(cmd.edit_map_info(name, name))
+            res = self.robot.command(cmd.start_new_map())
+            if res.get("ok") is not False:
+                self._mapping = "asked"
+            return res
 
         if name == "save_map":
-            res = self.robot.command(cmd.save_map(0, is_save=bool(data.get("save", True))))
+            save = bool(data.get("save", True))
+            res = self.robot.command(cmd.save_map(0, is_save=save))
+            if res.get("ok") is False:
+                return res
             self.robot.state.pending_map = False
+            if not save:
+                # El robot no avisa de que ya no lo tiene: se quita y se le pide el que le quede
+                self._mapping = None
+                self.robot._set_no_map()
+                self.action("refresh_map")
             self.bus.publish("state", self.snapshot())
             return res
 

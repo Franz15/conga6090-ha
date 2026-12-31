@@ -220,6 +220,41 @@ class CongaServiceTests(unittest.TestCase):
             self.service.prefs["fan"] = "Normal"
             self.assertEqual(entry["report"]["waterCtrl"], 12)
 
+    def _go(self, *states):
+        for state in states:
+            self.robot.state.state = state
+            self.service._on_robot_update()
+
+    def _saves(self):
+        return [c["isSave"] for c in self.robot.sent if c["control"] == "setSaveMap"]
+
+    def test_new_map_is_saved_only_once_docked(self):
+        self.service.action("start_new_map")
+        self.assertEqual([c["control"] for c in self.robot.sent], ["setEditInfoBeforeHand", "set_mode"])
+        self._go("docked", "mapping", "idle", "returning")
+        self.assertEqual(self._saves(), [])
+        self.robot.state.pending_map = True
+        self._go("docked", "docked")
+        self.assertEqual(self._saves(), [1])
+        self.assertFalse(self.robot.state.pending_map)
+
+    def test_interrupted_mapping_and_plain_cleans_are_not_saved(self):
+        self._go("cleaning", "docked")
+        self.service.action("start_new_map")
+        self._go("mapping")
+        self.service.action("home")
+        self._go("returning", "docked")
+        self.assertEqual(self._saves(), [])
+
+    def test_discarding_a_map_removes_the_drawing(self):
+        self.robot.state.pending_map = True
+        self.service.action("save_map", {"save": False})
+        self.assertEqual(self._saves(), [0])
+        self.assertFalse(self.robot.state.pending_map)
+        self.assertIsNone(self.service.map_payload()["map"])
+        self.assertTrue(self.service.map_payload()["map_empty"])
+        self.assertIn("get_map", [c["control"] for c in self.robot.sent])
+
     def test_empty_robot_reports_are_not_history(self):
         self.service._on_cloud_report({"taskId": 1, "beginTime": 1, "cleanTime": 0, "totalArea": 0})
         self.assertEqual(self.service.history, [])
