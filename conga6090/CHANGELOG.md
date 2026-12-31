@@ -1,5 +1,11 @@
 # Cambios
 
+## 0.3.0 (2026-12-31)
+
+- El historial guarda habitaciones, succión, agua y pasadas
+- Los informes vacíos del robot ya no cuentan como limpieza
+- Una misma limpieza ya no puede salir dos veces
+
 ## 0.2.1 (2026-12-31)
 
 - El enlace con Lar ya conecta
