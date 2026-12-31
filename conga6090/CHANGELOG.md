@@ -1,5 +1,9 @@
 # Cambios
 
+## 0.4.1 (2026-12-31)
+
+- El registro muestra los informes del robot tal como llegan cuando cambia batería, carga, avisos, succión, agua o pasadas
+
 ## 0.4.0 (2026-12-31)
 
 - El mapa nuevo se guarda solo al volver a la base y, al descartar uno, se borra el plano
