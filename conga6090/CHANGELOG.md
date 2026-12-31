@@ -1,5 +1,9 @@
 # Cambios
 
+## 0.4.2 (2026-12-31)
+
+- Succión y agua muestran lo que tiene puesto el robot, no lo último guardado en el add-on
+
 ## 0.4.1 (2026-12-31)
 
 - El registro muestra los informes del robot tal como llegan cuando cambia batería, carga, avisos, succión, agua o pasadas

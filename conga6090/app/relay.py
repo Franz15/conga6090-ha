@@ -13,7 +13,7 @@ try:
 except ImportError:
     ws_connect = None  # type: ignore[assignment]
 
-RELAY_VERSION = "0.4.1"
+RELAY_VERSION = "0.4.2"
 
 
 class RemoteRelay:
