@@ -166,6 +166,64 @@ class CongaServiceTests(unittest.TestCase):
         self.assertEqual(self.robot.sent[-1]["control"], "set_virwall")
         self.assertEqual(self.robot.sent[-1]["virwallList"][0]["Type"], 301)
 
+    def _clean(self, start=None):
+        """Limpieza de Salón y Cocina con cambio de agua y segunda pasada; no la termina."""
+        st = self.robot.state
+        self.service.prefs["water"] = "Off"
+        st.state, st.clean_time, st.area, st.repeat_clean = "cleaning", 0, 0.0, 1  # aviso antiguo
+        st.cleaning_room = 10
+        self.service._on_robot_update()
+        if start:
+            self.service._active_session["started"] = start
+        st.repeat_clean = 0
+        self.service._on_robot_update()
+        self.assertEqual(self.service._active_session["passes"], 1)
+        self.service.prefs["water"] = "Medio"
+        st.cleaning_room, st.repeat_clean, st.clean_time, st.area = 11, 1, 20, 12.5
+        self.service._on_robot_update()
+
+    def _dock_after_update(self):
+        self.service._on_robot_update()
+        self._dock()
+
+    def _dock(self):
+        self.robot.state.state = "docked"
+        self.service._on_robot_update()
+
+    DETAILS = {"rooms": ["Salón", "Cocina"], "fan": ["Normal"], "water": ["Off", "Medio"], "passes": 2}
+
+    def test_history_keeps_rooms_fan_water_and_passes(self):
+        self._clean()
+        self._dock()
+        self.assertEqual(len(self.service.history), 1)
+        entry = self.service.history[0]
+        self.assertEqual({k: entry[k] for k in self.DETAILS}, self.DETAILS)
+
+    def test_robot_report_and_observed_clean_are_one_entry_in_any_order(self):
+        report = {"taskId": 7, "cleanTime": 1260, "totalArea": 1300, "waterCtrl": 12, "repeatClean": 1}
+        for before_docking in (True, False):
+            self.service.history = []
+            start = int(time.time())
+            self._clean(start)
+            if not before_docking:
+                self._dock()
+            self.service._on_cloud_report({**report, "beginTime": start + 5})
+            if before_docking:
+                # Lo que pase tras el informe también cuenta.
+                self.service.prefs["fan"] = "Turbo"
+                self._dock_after_update()
+            self.assertEqual(len(self.service.history), 1, before_docking)
+            entry = self.service.history[0]
+            self.assertEqual((entry["id"], entry["area_m2"], entry["duration_min"]), ("task-7", 13.0, 21))
+            fan = ["Normal", "Turbo"] if before_docking else ["Normal"]
+            self.assertEqual({k: entry[k] for k in self.DETAILS}, {**self.DETAILS, "fan": fan})
+            self.service.prefs["fan"] = "Normal"
+            self.assertEqual(entry["report"]["waterCtrl"], 12)
+
+    def test_empty_robot_reports_are_not_history(self):
+        self.service._on_cloud_report({"taskId": 1, "beginTime": 1, "cleanTime": 0, "totalArea": 0})
+        self.assertEqual(self.service.history, [])
+
     def test_consumables_and_history_dedup(self):
         self.robot.state.consumables = {"main_brush": 30, "side_brush": 110, "filter": 50, "dishcloth": 160}
         snap = self.service.snapshot()
@@ -348,6 +406,7 @@ class HttpServerTests(unittest.TestCase):
             self.assertNotIn("innerHTML", text, f"innerHTML found in {fname}")
             self.assertNotIn("'/api/", text, f"absolute /api/ found in {fname}")
             self.assertNotIn('"/api/', text, f"absolute /api/ found in {fname}")
+
 
 
 if __name__ == "__main__":

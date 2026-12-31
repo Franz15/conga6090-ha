@@ -21,6 +21,9 @@ CONSUMABLE_LIFE_H = {
     "dishcloth": 160.0,
 }
 
+# Falta la mopa o el depósito de agua, o están mal puestos.
+NO_MOP_FAULTS = (521, 522, 529, 564, 566)
+
 DEFAULT_PREFS = {
     "fan": "Normal",
     "water": "Off",
@@ -29,6 +32,10 @@ DEFAULT_PREFS = {
 }
 
 MAX_HISTORY = 200
+SAME_CLEAN_S = 180  # el informe del robot y lo observado aquí son la misma limpieza
+SESSION_DETAILS = ("rooms", "fan", "water", "passes")
+# Campos del informe cuyo significado aún no está comprobado en el 6090: se guardan tal cual.
+REPORT_RAW = ("cleanType", "waterCtrl", "repeatClean", "taskStatus", "mapId")
 
 
 class EventBus:
@@ -219,12 +226,19 @@ class CongaService:
                     "area": st.area or 0.0,
                     "clean_time": st.clean_time or 0,
                     "kind": st.state,
+                    "rooms": [],
+                    "fan": [],
+                    "water": [],
+                    "passes": 1,
+                    "first_pass_seen": False,
                 }
             else:
                 if (st.area or 0.0) > self._active_session["area"]:
                     self._active_session["area"] = st.area or 0.0
                 if (st.clean_time or 0) > self._active_session["clean_time"]:
                     self._active_session["clean_time"] = st.clean_time or 0
+            if st.state == "cleaning":
+                self._note_session_details(self._active_session)
         elif st.state in ("docked", "idle") and self._active_session is not None:
             sess = self._active_session
             self._active_session = None
@@ -235,7 +249,32 @@ class CongaService:
                     "duration_min": int(sess["clean_time"]),
                     "area_m2": round(float(sess["area"]), 2),
                     "source": "local",
+                    **self._session_details(sess),
                 })
+
+    def _note_session_details(self, sess: dict) -> None:
+        """Apunta habitaciones, succión, agua y pasadas según van pasando."""
+        def note(key: str, value: str | None) -> None:
+            if value and value not in sess[key]:
+                sess[key].append(value)
+
+        rid = self.robot.state.cleaning_room
+        if rid:
+            note("rooms", self.current_room_name() or f"#{rid}")
+        note("fan", self.prefs["fan"])
+        no_mop = self.robot.state.fault in NO_MOP_FAULTS
+        note("water", "Off" if no_mop else self.prefs["water"])
+        # El robot puede arrancar con el aviso de segunda pasada de la limpieza anterior.
+        if self.robot.state.repeat_clean != 1:
+            sess["first_pass_seen"] = True
+        elif sess["first_pass_seen"]:
+            sess["passes"] = 2
+
+    @staticmethod
+    def _session_details(sess: dict | None) -> dict:
+        if not sess or sess["kind"] != "cleaning":
+            return {}
+        return {k: sess[k] for k in SESSION_DETAILS}
 
     def _on_cloud_report(self, report: dict, _robot=None) -> None:
         if report.get("is_img"):
@@ -250,22 +289,30 @@ class CongaService:
             else int(report.get("cleanTime") or 0),
             "area_m2": round(float(report.get("totalArea") or 0) / 100.0, 2),
             "source": "robot",
+            "report": {k: report.get(k) for k in REPORT_RAW},
+            **self._session_details(self._active_session),
         }
+        self.log(f"[historial] informe del robot: {entry}")
+        if not entry["duration_min"] and not entry["area_m2"]:
+            return  # al arrancar manda informes vacíos
         self._record_history(entry)
 
     def _record_history(self, entry: dict) -> None:
         with self._lock:
-            # Replace an approximate local entry recorded within 3 minutes of an official robot report.
-            if entry.get("source") == "robot":
-                self.history = [
-                    h for h in self.history
-                    if not (h.get("source") == "local" and abs(int(h.get("ts", 0)) - entry["ts"]) < 180)
-                    and h.get("id") != entry["id"]
-                ]
-            else:
-                if any(h.get("id") == entry["id"] for h in self.history):
-                    return
-            self.history.insert(0, entry)
+            # The robot report is authoritative; what was observed here only adds the details it lacks.
+            same = next(
+                (h for h in self.history
+                 if h.get("id") == entry["id"]
+                 or (h.get("source") != entry.get("source")
+                     and abs(int(h.get("ts", 0)) - entry["ts"]) < SAME_CLEAN_S)),
+                None,
+            )
+            if same is not None:
+                self.history.remove(same)
+                main, observed = (entry, same) if entry.get("source") == "robot" else (same, entry)
+                entry = {**main, **{k: observed[k] for k in SESSION_DETAILS if k in observed}}
+            self.history.append(entry)
+            self.history.sort(key=lambda h: int(h.get("ts", 0)), reverse=True)
             self.history = self.history[:MAX_HISTORY]
             jsonstore.save(self._history_path, self.history, log=self.log)
         self.bus.publish("history", self.history)
