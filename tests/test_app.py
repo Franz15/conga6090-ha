@@ -246,6 +246,23 @@ class CongaServiceTests(unittest.TestCase):
         self._go("returning", "docked")
         self.assertEqual(self._saves(), [])
 
+    def test_fan_and_water_follow_the_robot_when_idle(self):
+        docked = {"workMode": 0, "chargeStatus": 1, "cleanPerference": 1, "waterlevel": 11}
+        self.robot._apply_report(docked)
+        self.assertEqual((self.service.prefs["fan"], self.service.prefs["water"]), ("Eco", "Bajo"))
+        self.assertEqual((self.robot._prefs[1], self.robot._prefs[2]), (1, 11))
+
+        # Recién cambiado: el robot aún informa del valor anterior
+        self.service.action("set_fan", {"level": "Turbo"})
+        self.robot._apply_report(docked)
+        self.assertEqual(self.service.prefs["fan"], "Turbo")
+
+        # Limpiando manda lo de cada habitación; un valor desconocido no se adopta
+        self.service._level_set_ts = 0
+        self.robot._apply_report({"workMode": 1, "chargeStatus": 0, "cleanPerference": 2, "waterlevel": 13})
+        self.robot._apply_report({"workMode": 0, "chargeStatus": 1, "cleanPerference": 9, "waterlevel": 0})
+        self.assertEqual((self.service.prefs["fan"], self.service.prefs["water"]), ("Turbo", "Bajo"))
+
     def test_raw_report_is_logged_only_when_it_changes(self):
         lines = []
         self.robot.log = lines.append

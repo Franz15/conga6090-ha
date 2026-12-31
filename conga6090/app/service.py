@@ -111,6 +111,7 @@ class CongaService:
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._active_session: dict | None = None
+        self._level_set_ts = 0.0
         self._mapping: str | None = None  # "asked" -> "out" once the robot leaves the dock
 
         self._prefs_path = os.path.join(self.data_dir, "prefs.json")
@@ -202,6 +203,7 @@ class CongaService:
 
     # ---------------- callbacks del robot ----------------
     def _on_robot_update(self) -> None:
+        self._adopt_robot_levels()
         self._track_local_session()
         self._save_finished_map()
         self.bus.publish("state", self.snapshot())
@@ -218,6 +220,27 @@ class CongaService:
 
     def _on_robot_orders(self) -> None:
         self.bus.publish("orders", self.robot.orders)
+
+    def _adopt_robot_levels(self) -> None:
+        """Succión y agua, las que tiene puestas el robot: se pueden cambiar desde otra app, y al reinstalar
+        se pierden las guardadas. Solo en reposo (limpiando, cada habitación puede llevar las suyas) y
+        no justo tras un cambio, que el robot aún informa del valor anterior."""
+        st = self.robot.state
+        if st.state not in ("docked", "idle") or time.time() - self._level_set_ts < 15:
+            return
+        changed = False
+        for key, levels, value, ctrltype in (
+            ("fan", cmd.FAN, st.reported_fan, 1),
+            ("water", cmd.WATER, st.reported_water, 2),
+        ):
+            level = next((name for name, v in levels.items() if v == value), None)
+            if level and level != self.prefs[key]:
+                self.log(f"[ajustes] {key}: el robot tiene {level}, aquí ponía {self.prefs[key]}")
+                self.prefs[key] = level
+                self.robot._prefs[ctrltype] = value
+                changed = True
+        if changed:
+            jsonstore.save(self._prefs_path, self.prefs, log=self.log)
 
     def _save_finished_map(self) -> None:
         """Guarda el mapa pedido con start_new_map cuando el robot ya está en la base: antes lo ignora."""
@@ -420,6 +443,7 @@ class CongaService:
             if level not in cmd.FAN:
                 raise ValueError(f"nivel de succión inválido: {level}")
             self.prefs["fan"] = level
+            self._level_set_ts = time.time()
             self._save_prefs()
             return self.robot.command(cmd.fan(level))
 
@@ -428,6 +452,7 @@ class CongaService:
             if level not in cmd.WATER:
                 raise ValueError(f"nivel de agua inválido: {level}")
             self.prefs["water"] = level
+            self._level_set_ts = time.time()
             self._save_prefs()
             return self.robot.command(cmd.water(level))
 

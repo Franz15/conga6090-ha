@@ -172,6 +172,8 @@ class RobotState:
         self.clean_time = data.get("cleanTime", self.clean_time)   # cleanTime ya está en minutos
         self.cleaning_room = data.get("cleaning_roomId", self.cleaning_room)
         self.repeat_clean = data.get("repeatClean", self.repeat_clean)
+        self.reported_fan = data.get("cleanPerference", self.reported_fan)
+        self.reported_water = data.get("waterlevel", self.reported_water)
         if data.get("map_head_id"):
             self.map_head_id = data["map_head_id"]
         if data.get("current_map_name"):

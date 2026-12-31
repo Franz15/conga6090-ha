@@ -865,7 +865,7 @@ class RealRobot:
                 "service": service.split("?")[0], "result": True}))
 
     RAW_KEYS = ("battary", "chargeStatus", "faultCode", "workMode", "cleanPerference", "waterlevel",
-                "repeatClean", "map_head_id")
+                "repeatClean", "map_head_id", "mop_type", "dustBox_type")
 
     def _log_raw(self, data: dict):
         """El informe tal como llega, solo cuando cambia algo de RAW_KEYS: lo repite cada ~5 s."""
