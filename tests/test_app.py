@@ -246,6 +246,20 @@ class CongaServiceTests(unittest.TestCase):
         self._go("returning", "docked")
         self.assertEqual(self._saves(), [])
 
+    def test_raw_report_is_logged_only_when_it_changes(self):
+        lines = []
+        self.robot.log = lines.append
+        raw = lambda: [m for m in lines if "informe" in m]
+        report = {"workMode": 0, "chargeStatus": 1, "battary": 158, "faultCode": 2103}
+        self.robot._apply_report(report)
+        self.robot._apply_report({**report, "cleanTime": 3})
+        self.robot._apply_report({"battary": 158})
+        self.assertEqual(len(raw()), 1)
+        self.assertIn('"battary": 158', raw()[0])
+        self.robot._apply_report({**report, "battary": 160})
+        self.assertEqual(len(raw()), 2)
+        self.assertEqual(self.robot.state.battery, 80)
+
     def test_discarding_a_map_removes_the_drawing(self):
         self.robot.state.pending_map = True
         self.service.action("save_map", {"save": False})

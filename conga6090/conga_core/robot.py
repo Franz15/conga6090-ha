@@ -41,6 +41,7 @@ class RealRobot:
         self._trail_last = None        # último punto de la traza (para el umbral de movimiento)
         self._trail_map = None         # map_head_id de la traza (reinicia al cambiar de mapa)
         self._last_fault_log = 0        # último faultCode ya registrado en el log (para no repetir)
+        self._raw: dict = {}          # último valor de RAW_KEYS, ver _log_raw
         self._save_notice_ts = 0.0     # último noticeSaveMap: el robot pide guardar un mapa nuevo (#17)
         self.orders = []               # horarios REALES guardados en el robot (getOrder6090)
         self.planned_rooms = (0.0, [])   # (hora, ids) de la última limpieza por habitación pedida
@@ -863,10 +864,21 @@ class RealRobot:
         ws.send(tls, json.dumps({"code": 0, "traceId": trace,
                 "service": service.split("?")[0], "result": True}))
 
+    RAW_KEYS = ("battary", "chargeStatus", "faultCode", "workMode", "cleanPerference", "waterlevel",
+                "repeatClean", "map_head_id")
+
+    def _log_raw(self, data: dict):
+        """El informe tal como llega, solo cuando cambia algo de RAW_KEYS: lo repite cada ~5 s."""
+        now = {k: data[k] for k in self.RAW_KEYS if k in data}
+        if {**self._raw, **now} != self._raw:
+            self._raw.update(now)
+            self.log(f"  [robot] informe: {json.dumps(data, ensure_ascii=False)}")
+
     def _apply_report(self, data: dict, query: bool = True):
         """Estado del robot: report_data, o to_bind con control=status (6090). `query=False` (modo
         cloud): sin consultas propias, que las hace la app oficial."""
         prev = self.state.state
+        self._log_raw(data)
         self.state.update_from_report(data, getattr(self.cfg, "project_type", None))
         # pausa que el robot convierte en «volver a la base»: el 7090, al acabar las habitaciones
         # (workMode 10), ignora la pausa y se va a buscar la base. Lo único que lo para es cancelar
