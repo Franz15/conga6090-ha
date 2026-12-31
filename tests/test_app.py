@@ -409,5 +409,24 @@ class HttpServerTests(unittest.TestCase):
 
 
 
+class VersionTests(unittest.TestCase):
+    def test_version_matches_everywhere_and_is_in_the_changelog(self):
+        from app.relay import RELAY_VERSION
+
+        config = (ADDON_DIR / "config.yaml").read_text(encoding="utf-8")
+        self.assertIn(f'version: "{RELAY_VERSION}"', config)
+        changelog = (ADDON_DIR / "CHANGELOG.md").read_text(encoding="utf-8")
+        self.assertTrue(changelog.startswith(f"# Cambios\n\n## {RELAY_VERSION} ("))
+
+    def test_changelog_entry_from_commits(self):
+        sys.path.insert(0, str(REPO_ROOT / "scripts"))
+        from version import entry
+
+        self.assertEqual(
+            entry("1.1.0", "2026-12-31", ["[claude] historial con más datos", "[agy] docs: README"]),
+            "## 1.1.0 (2026-12-31)\n\n- Historial con más datos",
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

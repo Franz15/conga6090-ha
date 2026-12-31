@@ -20,6 +20,10 @@ Add-on propio de Home Assistant para controlar una **Cecotec Conga 6090 Ultra** 
 - **Puertos compartidos**: este add-on usa `9090`, `8001`, `8002` y `8006` (los mismos que Clean Assistant); no pueden correr a la vez.
 - **Repo público**: nunca commitear IPs/MACs personales, `device_sn`, `device_key`, certificados ni contraseñas.
 
+## Versiones
+
+`python scripts/version.py X.Y.Z` cambia el número y escribe `conga6090/CHANGELOG.md` con los commits. El segundo número sube con funciones nuevas y el tercero con arreglos. En `main`, etiqueta `vX.Y.Z`. Home Assistant solo ofrece la actualización si el número cambia.
+
 ## Tests
 
 ```bash
